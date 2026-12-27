@@ -2047,16 +2047,19 @@ function openStock(w0){ stockSettle(); let where=w0||'freezer';
 async function albumAdd(files,status,quiet){
   const list=[...files].filter(f=>/^image\//.test(f.type)).slice(0,150); if(!list.length){ toast('Those aren’t photos'); return 0; }
   if(!S.voiceUrl){ toast('The album needs the Reminder helper: ⚙️ Settings → Connections → 🧰 Helpers'); return 0; }
+  if(!S.voiceKey){ const t='This device hasn’t got the helper’s key yet. Close and reopen Family Screen, then try again.'; if(status) status(t); toast(t); return 0; }
   let ok=0, err='';
   for(let i=0;i<list.length;i++){ if(status) status(`Saving ${i+1} of ${list.length}…`);
     try{ const d=await fileForAI(list[i]); const r=await helperDo('photo_add',{data:d.data,mime:d.mime,name:(list[i].name||'Photo').replace(/\.[a-z]+$/i,'')+'.jpg',by:(mePerson()&&nm(mePerson()))||''});
-      if(r&&r.error) err=r.error;
+      if(!r) err='no answer from the helper (check the internet connection)'; else if(r.error) err=r.error; else if(!r.ok) err='the helper refused it';
       if(r&&r.ok){ ok++; if(r.folder&&S.photoFolder!==r.folder) S.photoFolder=r.folder;
         try{ const c=await caches.open('fs-photos'), bin=Uint8Array.from(atob(d.data),ch=>ch.charCodeAt(0)); await c.put('p/'+r.id,new Response(new Blob([bin],{type:d.mime})));
           const l=await saverPhotos(); l.unshift(r.id); await c.put('list',new Response(JSON.stringify(l.slice(0,150)),{headers:{'Content-Type':'application/json'}})); }catch(e){} } }
-    catch(e){} }
+    catch(e){ err='couldn’t read that photo ('+((e&&e.message)||'unknown')+')'; } }
   if(ok){ S.photoRev=Date.now(); lsSet('fs.photosAt',String(Date.now())); save(); }   // tells the fridge and the other phones there are new photos
   if(!quiet) toast(ok?`${ok} photo${ok>1?'s':''} added to the family album`:/unknown|action/i.test(err)?'The Reminder helper needs updating first: ⚙️ Settings → 🧰 Helpers':'Couldn’t save the photos'+(err?': '+err:'. Try again.'));
+  if(!ok&&status) status('❌ Not saved'+(err?': '+err:''));
+  else if(ok<list.length&&status) status(`Saved ${ok} of ${list.length}. The rest failed`+(err?': '+err:''));
   return ok;
 }
 /* ---- Pick from Google Photos (Google's own picker: search a face, tick photos, they come into the album) ---- */
@@ -2105,7 +2108,7 @@ function openAlbum(){ gisLoad().catch(()=>{}); modal((m,close)=>{ m.classList.ad
     m.querySelectorAll('[data-fo]').forEach(b=>b.onclick=()=>{ S.frameOnly=b.dataset.fo==='1'; if(S.frameOnly&&!pids.some(k=>(S.frameSel||[]).includes(k))) toast('Star some photos first: until then the frame shows them all'); save(); m.querySelectorAll('[data-fo]').forEach(x=>x.classList.toggle('on',x===b)); });
     m.querySelectorAll('[data-st]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const id=pids[+b.dataset.st]; const on=!(S.frameSel||[]).includes(id); S.frameSel=on?(S.frameSel||[]).concat(id):S.frameSel.filter(k=>k!==id); save(); b.classList.toggle('on',on); b.textContent=on?'⭐':'☆'; const c=m.querySelector('[data-fo="1"]'); if(c) c.textContent='⭐ Only starred ('+pids.filter(k=>S.frameSel.includes(k)).length+')'; });
     m.querySelectorAll('[data-pi]').forEach(im=>im.onclick=()=>photoView(+im.dataset.pi));
-    const st=t=>{ const e=m.querySelector('#alS'); if(e) e.textContent=t; }, go=async fs=>{ await albumAdd(fs,st); draw(); };
+    const st=t=>{ const e=m.querySelector('#alS'); if(e) e.textContent=t; }, go=async fs=>{ const n=await albumAdd(fs,st); if(n) draw(); };   // a failure leaves its reason on screen
     const C=m.querySelector('#alC'), P=m.querySelector('#alP'), dz=m.querySelector('#drop');
     dz.onclick=()=>isPhone()?photoChoice(C,P):P.click();
     C.onchange=P.onchange=e=>{ const fs=e.target.files; if(fs&&fs.length) go([...fs]); e.target.value=''; };
