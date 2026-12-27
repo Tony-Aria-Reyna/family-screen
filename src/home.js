@@ -2051,7 +2051,7 @@ async function albumAdd(files,status,quiet){
   let ok=0, err='';
   for(let i=0;i<list.length;i++){ if(status) status(`Saving ${i+1} of ${list.length}…`);
     try{ const d=await fileForAI(list[i]); const r=await helperDo('photo_add',{data:d.data,mime:d.mime,name:(list[i].name||'Photo').replace(/\.[a-z]+$/i,'')+'.jpg',by:(mePerson()&&nm(mePerson()))||''});
-      if(!r) err='no answer from the helper (check the internet connection)'; else if(r.error) err=r.error; else if(!r.ok) err='the helper refused it';
+      if(!r) err='no answer from the helper (check the internet connection)'; else if(r.error) err=r.error; else if(!r.ok) err=r.speech?String(r.speech).replace(/^Sorry, something went wrong at my end\.\s*/,'')||'the helper hit an error':'the helper refused it';
       if(r&&r.ok){ ok++; if(r.folder&&S.photoFolder!==r.folder) S.photoFolder=r.folder;
         try{ const c=await caches.open('fs-photos'), bin=Uint8Array.from(atob(d.data),ch=>ch.charCodeAt(0)); await c.put('p/'+r.id,new Response(new Blob([bin],{type:d.mime})));
           const l=await saverPhotos(); l.unshift(r.id); await c.put('list',new Response(JSON.stringify(l.slice(0,150)),{headers:{'Content-Type':'application/json'}})); }catch(e){} } }

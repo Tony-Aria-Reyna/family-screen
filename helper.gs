@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 40;
+const HELPER_VERSION = 41;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -1140,7 +1140,7 @@ function doPost(e) {
   if (!h) return out({ error: 'not allowed' });
   const t0 = Date.now(), act = String(b.action || '');
   try { const res = voiceDo(h, act, b); noteVoice(h, b, Date.now() - t0, false); return out(res); }
-  catch (err) { noteVoice(h, b, Date.now() - t0, true); return out({ speech: 'Sorry, something went wrong at my end. ' + String(err && err.message || err).slice(0, 80) }); }
+  catch (err) { noteVoice(h, b, Date.now() - t0, true); const why = String(err && err.message || err); return out({ speech: 'Sorry, something went wrong at my end. ' + why.slice(0, 80), error: /^photo_|^bill|^call_|^msg_/.test(act) ? why.slice(0, 200) : undefined }); }
   finally { try { readsFlush(PropertiesService.getScriptProperties(), new Date(), 'P'); } catch (e) {} }
 }
 const VOICE_MAX = 55;                                     // keep spoken answers short
