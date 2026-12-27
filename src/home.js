@@ -1611,7 +1611,7 @@ async function saverPhotos(){ try{ const c=await caches.open('fs-photos'), r=awa
 async function saverOn(){ themeDark(true);
   const el=document.createElement('div'); el.id='saver'; document.body.appendChild(el);
   const pics=await saverPhotos(); let urls=[];
-  try{ const c=await caches.open('fs-photos'); const sh=a=>{ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }; for(const k of sh(pics.slice()).slice(0,150)){ const r=await c.match('p/'+k); if(r) urls.push(URL.createObjectURL(await r.blob())); } }catch(e){}
+  try{ const c=await caches.open('fs-photos'); const sh=a=>{ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }; const sel=S.frameOnly?pics.filter(k=>(S.frameSel||[]).includes(k)):[]; for(const k of sh((sel.length?sel:pics).slice()).slice(0,150)){ const r=await c.match('p/'+k); if(r) urls.push(URL.createObjectURL(await r.blob())); } }catch(e){}
   const draw=()=>{ if(!document.getElementById('saver')) return; const now=new Date(), t=now.toLocaleTimeString('en-NZ',{hour:'numeric',minute:'2-digit'});
     const tk=dk(now), hh=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
     const nxIt=[tk,dk(addDays(now,1))].flatMap(k=>itemsForDay(k).filter(it=>it.k==='ev').map(it=>({e:it.e,day:k,t:it.e.time||''})).sort((a,b)=>a.t.localeCompare(b.t)))
@@ -2088,7 +2088,7 @@ async function pickFinish(p,status){
 }
 async function photoDel(id){
   const r=await helperDo('photo_del',{id,folder:S.photoFolder}); if(!(r&&r.ok)){ toast(r&&r.error?r.error:/unknown|action/i.test(String(r&&r.error))?'The Reminder helper needs updating first':'Couldn’t delete it. Try again.'); return false; }
-  try{ const c=await caches.open('fs-photos'); await c.delete('p/'+id); const l=(await saverPhotos()).filter(k=>k!==id); await c.put('list',new Response(JSON.stringify(l),{headers:{'Content-Type':'application/json'}})); }catch(e){}
+  try{ const c=await caches.open('fs-photos'); await c.delete('p/'+id); if((S.frameSel||[]).includes(id)){ S.frameSel=S.frameSel.filter(k=>k!==id); save(); } const l=(await saverPhotos()).filter(k=>k!==id); await c.put('list',new Response(JSON.stringify(l),{headers:{'Content-Type':'application/json'}})); }catch(e){}
   S.photoRev=Date.now(); lsSet('fs.photosAt',String(Date.now())); save(); return true; }
 function openAlbum(){ gisLoad().catch(()=>{}); modal((m,close)=>{ m.classList.add('wide','tvsheet'); let urls=[];
   let pids=[];
@@ -2100,7 +2100,10 @@ function openAlbum(){ gisLoad().catch(()=>{}); modal((m,close)=>{ m.classList.ad
       <div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0"><button class="cancel" id="gp">🖼️ Pick from Google Photos</button><button class="cancel" id="sync">🔄 Get the latest</button>${!isPhone()?'<button class="cancel" id="try">🌙 Show the photo frame</button>':''}</div>
       <input type="file" id="alC" accept="image/*" capture="environment" hidden><input type="file" id="alP" accept="image/*" multiple hidden>
       <p class="note" id="alS">${urls.length?urls.length+' photos on this screen. Everyone’s photos are kept in “Family Screen photos” in Google Drive.':'No photos yet. Add some from your phone and they appear here and in the fridge’s photo frame.'}</p>
-      <div class="algrid">${urls.map((u,i)=>`<img src="${u}" alt="" loading="lazy" data-pi="${i}">`).join('')}</div>${urls.length?'<p class="note">Tap a photo to see it big or delete it.</p>':''}`;
+      ${urls.length?`<div class="step">The photo frame shows</div><div class="opts"><button class="opt ${S.frameOnly?'':'on'}" data-fo="0">All photos</button><button class="opt ${S.frameOnly?'on':''}" data-fo="1">⭐ Only starred (${pids.filter(k=>(S.frameSel||[]).includes(k)).length})</button></div>`:''}
+      <div class="algrid">${urls.map((u,i)=>`<div class="alcell"><img src="${u}" alt="" loading="lazy" data-pi="${i}"><button class="alstar ${(S.frameSel||[]).includes(pids[i])?'on':''}" data-st="${i}" aria-label="Star for the photo frame">${(S.frameSel||[]).includes(pids[i])?'⭐':'☆'}</button></div>`).join('')}</div>${urls.length?'<p class="note">Tap ☆ to star a photo for the frame. Tap a photo to see it big or delete it.</p>':''}`;
+    m.querySelectorAll('[data-fo]').forEach(b=>b.onclick=()=>{ S.frameOnly=b.dataset.fo==='1'; if(S.frameOnly&&!pids.some(k=>(S.frameSel||[]).includes(k))) toast('Star some photos first: until then the frame shows them all'); save(); m.querySelectorAll('[data-fo]').forEach(x=>x.classList.toggle('on',x===b)); });
+    m.querySelectorAll('[data-st]').forEach(b=>b.onclick=e=>{ e.stopPropagation(); const id=pids[+b.dataset.st]; const on=!(S.frameSel||[]).includes(id); S.frameSel=on?(S.frameSel||[]).concat(id):S.frameSel.filter(k=>k!==id); save(); b.classList.toggle('on',on); b.textContent=on?'⭐':'☆'; const c=m.querySelector('[data-fo="1"]'); if(c) c.textContent='⭐ Only starred ('+pids.filter(k=>S.frameSel.includes(k)).length+')'; });
     m.querySelectorAll('[data-pi]').forEach(im=>im.onclick=()=>photoView(+im.dataset.pi));
     const st=t=>{ const e=m.querySelector('#alS'); if(e) e.textContent=t; }, go=async fs=>{ await albumAdd(fs,st); draw(); };
     const C=m.querySelector('#alC'), P=m.querySelector('#alP'), dz=m.querySelector('#drop');
