@@ -1308,7 +1308,7 @@ function openEvent(ev,occ){
       <h2 class="evt">${ev.priv?LOCK:''}${esc(ev.title)}</h2>
       <div class="evd"><div class="evrow"><span>📅</span><b>${fmtD(d,{weekday:'long',day:'numeric',month:'long'})}</b></div>
         <div class="evrow"><span>🕒</span><b>${ev.time?esc(tRange(ev)):'All day'}</b>${ev.time&&ev.dur?` <small>(${esc(durTxt(ev.dur))})</small>`:''}</div>
-        ${ev.fl?flightRows(ev.fl):''}
+        ${ev.fl?(ev.fl.no&&ev.id?liveBox(famF(ev)):'')+flightRows(ev.fl):''}
         ${ev.rpt?`<div class="evrow"><span>🔁</span>${esc(rptText(ev.rpt))}</div>`:''}
         ${who.length?`<div class="evrow"><span>👥</span><div class="evwho">${who.map(p=>`<span class="chip"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</span>`).join('')}</div></div>`:''}
         ${ev.addr?`<div class="evrow"><span>📍</span><button class="linkb" data-nav="${esc(ev.addr)}">${esc(ev.addr)}</button></div>`:''}
@@ -2087,6 +2087,7 @@ function zoneToDate(local,tz){   // "2027-01-05T09:30" at that place -> the mome
 const apFound={};   // airports learnt from a flight lookup: code -> [name, time zone]
 const apTz=c=>(AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]||[])[1]||'Pacific/Auckland';
 const apName=c=>{ const a=AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]; return a?a[0]:String(c||'').toUpperCase(); };
+function famF(ev){ const s=new Date(ev.date+'T'+(ev.time||'00:00')); return {id:'ev-'+ev.id,fam:true,flight:ev.fl.no,from:ev.fl.from,to:ev.fl.to,start:s.toISOString(),end:new Date(s.getTime()+(ev.dur||120)*6e4).toISOString()}; }
 function flightRows(fl){ if(!fl) return ''; flKnow(fl); const t=x=>x?fmtD(new Date(x.slice(0,10)+'T12:00'),{weekday:'short',day:'numeric',month:'short'})+' '+t12(x.slice(11,16)):'';
   return `<div class="evrow"><span>✈️</span><b>${esc((fl.air?fl.air+' ':'')+(fl.no||''))} ${esc(apName(fl.from))} → ${esc(apName(fl.to))}</b></div>
     <div class="evrow"><span>🛫</span><span>Departs <b>${esc(t(fl.dep))}</b> <small>${esc(apName(fl.from))} time${fl.term?' · Terminal '+esc(fl.term):''}</small></span></div>
@@ -2223,7 +2224,7 @@ function liveBox(f){
   if(l.status==='NoData') return `<div class="livebox"><small>🛰️ No live information for ${esc(f.flight)} yet. Checked ${fmtTime(new Date(l.checked),'Pacific/Auckland')}.</small></div>`;
   const m=lateMin(l), bad=isCx(l)||l.status==='Diverted'||m>=15, rs=new Date(f.start), re=new Date(f.end);
   const moved=!isCx(l)&&(Math.abs(fS(f)-rs)>=5*6e4||Math.abs(fE(f)-re)>=5*6e4);
-  return `<div class="livebox ${bad?'bad':''}"><b>🛰️ ${liveTag(f)}</b>${moved?`<br><span style="opacity:.7">Rostered: leaves ${fmtTime(rs,'Pacific/Auckland')}, lands ${fmtTime(re,'Pacific/Auckland')} NZ</span>`:''}${isCx(l)?'<br>Check with the crew for the new plan.':''}${l.gate&&!l.off?`<br>Gate ${esc(l.gate)}`:''}
+  return `<div class="livebox ${bad?'bad':''}"><b>🛰️ ${liveTag(f)}</b>${moved&&!f.fam?`<br><span style="opacity:.7">Rostered: leaves ${fmtTime(rs,'Pacific/Auckland')}, lands ${fmtTime(re,'Pacific/Auckland')} NZ</span>`:''}${isCx(l)?'<br>Check with '+(f.fam?'the airline':'the crew')+' for the new plan.':''}${l.gate&&!l.off?`<br>Gate ${esc(l.gate)}`:''}
     <small>Live from AeroDataBox · checked ${fmtTime(new Date(l.checked),'Pacific/Auckland')}</small></div>`;
 }
 function openFlight(f){

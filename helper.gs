@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 42;
+const HELPER_VERSION = 43;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -54,7 +54,7 @@ function tick() {
       try { agendaPrep(h, props, now); } catch (e) { Logger.log('Agenda: ' + e); }
       try { weekAhead(h, props, now, pre); } catch (e) { Logger.log('Week ahead: ' + e); }
       billArrivals(h, data.bills, msgs, k => !!sent[k]);
-      try { trackFlights(hl, data.flights, now, props, msgs); } catch (e) { flightNote.error = String(e && e.message || e).slice(0, 200); }
+      try { trackFlights(hl, (data.flights || []).concat(famFlights(data.events)), now, props, msgs); } catch (e) { flightNote.error = String(e && e.message || e).slice(0, 200); }
       for (const m of msgs) { send(hl, m.device, m.title, m.body, m.tag); props.setProperty(m.key, String(now.getTime())); sent[m.key] = '1'; }
       if (h.testPing && h.testPing.hash && (h.devices || {})[h.testPing.hash]) send(h, h.testPing.hash, '🔔 Family Screen', 'Test notification — this phone is all set.', 'test');
     } catch (e) { err = String(e && e.message || e).slice(0, 300); }
@@ -535,7 +535,7 @@ function flightAlerts(h, f, prev, cur) {
   cur.told = prev.told || 0; cur.toldStatus = prev.toldStatus || '';
   if (/Canceled/.test(cur.status) && cur.toldStatus !== 'Canceled') {
     cur.toldStatus = 'Canceled';
-    out.push({ tag: 'fl' + f.id, title: '❌ ' + (who ? who + "'s flight " : 'Flight ') + name + ' is cancelled', body: 'The airline has cancelled it. Check with ' + (who || 'the crew') + ' for the new plan.', who: f.who });
+    out.push({ tag: 'fl' + f.id, title: '❌ ' + (who ? who + "'s flight " : 'Flight ') + name + ' is cancelled', body: 'The airline has cancelled it. Check with ' + (f.fam ? 'the airline' : (who || 'the crew')) + ' for the new plan.', who: f.who });
   } else if (cur.status === 'Diverted' && cur.toldStatus !== 'Diverted') {
     cur.toldStatus = 'Diverted';
     out.push({ tag: 'fl' + f.id, title: '↪️ ' + name + ' has been diverted', body: (who ? who + "'s" : 'The') + ' flight is landing somewhere other than ' + cityOf(f.to) + '.', who: f.who });
@@ -545,7 +545,7 @@ function flightAlerts(h, f, prev, cur) {
       const tz = tzOf(f.to), when = Utilities.formatDate(new Date(cur.arr), tz, 'h:mma').toLowerCase();
       const nz = tz === 'Pacific/Auckland' ? '' : ' (' + Utilities.formatDate(new Date(cur.arr), 'Pacific/Auckland', 'h:mma').toLowerCase() + ' NZ)';
       // coming home to Auckland: the pick-up (or taxi) moves with the landing, so say the new time
-      const tx = Object.assign({ after: 60 }, h.taxi || {}), home = f.to === 'AKL' && tx.after > 0;
+      const tx = Object.assign({ after: 60 }, h.taxi || {}), home = !f.fam && f.to === 'AKL' && tx.after > 0;
       const pick = home ? Utilities.formatDate(new Date(cur.arr + tx.after * 60e3), 'Pacific/Auckland', 'h:mma').toLowerCase() : '';
       const was = home && cur.arrS ? Utilities.formatDate(new Date(cur.arrS + tx.after * 60e3), 'Pacific/Auckland', 'h:mma').toLowerCase() : '';
       out.push({ tag: 'fl' + f.id, title: (late > 0 ? '⏰ ' : '⏩ ') + name + ' running ' + Math.abs(late) + ' min ' + (late > 0 ? 'late' : 'early'),
@@ -579,6 +579,16 @@ function flightFind(b) {
   return { ok: true, legs: (Array.isArray(j) ? j : []).map(function (f) { const d = f.departure || {}, a = f.arrival || {};
     return { air: (f.airline && f.airline.name) || '', no: String(f.number || no).replace(/\s/g, ''), from: ap(d), to: ap(a), dep: loc(d), arr: loc(a), term: d.terminal || '' }; }).filter(function (l) { return l.from.code && l.to.code; }) };
 }
+/* family flights typed into the calendar (events carrying "fl") are tracked like the roster's flights */
+function famFlights(events) {
+  const out = [];
+  (events || []).forEach(function (e) { const fl = e && e.fl; if (!fl || !fl.no || !fl.from || !fl.to || !e.date || !e.time || e.priv || e._owner) return;
+    if (fl.fz && !AIRPORT_INFO[fl.from]) AIRPORT_INFO[fl.from] = [fl.fz, fl.fn || fl.from];
+    if (fl.tz && !AIRPORT_INFO[fl.to]) AIRPORT_INFO[fl.to] = [fl.tz, fl.tn || fl.to];
+    const s = at(e.date, e.time), en = new Date(s.getTime() + (e.dur || 120) * 60e3);
+    out.push({ id: 'ev-' + e._id, fam: true, evId: e._id, who: '', whos: e.whos || [], flight: String(fl.no).replace(/\s/g, ''), from: fl.from, to: fl.to, start: s.toISOString(), end: en.toISOString() }); });
+  return out;
+}
 function trackFlights(h, flights, now, props, msgs) {
   const key = props.getProperty('AERODATABOX_KEY'); if (!key) return;
   const mk = 'adb|' + keyOf(now).slice(0, 7);
@@ -587,6 +597,7 @@ function trackFlights(h, flights, now, props, msgs) {
   Object.keys(live).forEach(id => { const f = flights.find(x => x.id === id); if (!f || now.getTime() - (live[id].arr || Date.parse(f.end)) > 2 * 864e5) { delete live[id]; changed = true; } });
   for (const f of flights.sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
     let used = +(props.getProperty(mk) || 0); if (used >= FLIGHT_BUDGET) break;
+    if (f.fam && used >= FLIGHT_BUDGET * 0.85) continue;                             // the last of the month's allowance is kept for the roster's flights
     const prev = live[f.id] || {}, every = checkEvery(f, prev, now, used > FLIGHT_BUDGET * 0.7);
     if (every == null || (prev.checked && now.getTime() - prev.checked < every * 60e3 - 30e3)) continue;
     const day = Utilities.formatDate(new Date(f.start), tzOf(f.from), 'yyyy-MM-dd');
@@ -604,11 +615,17 @@ function trackFlights(h, flights, now, props, msgs) {
     else if (prev.prev) cur.prev = prev.prev;
     for (const a of flightAlerts(h, f, prev, cur)) for (const hash of Object.keys(h.devices || {})) {
       const dev = h.devices[hash]; if (!dev || !dev.token || dev.flights === false) continue;
-      if (dev.people && dev.people.length && dev.people.indexOf(a.who) < 0 && (dev.flyers || []).indexOf(a.who) < 0) continue;
+      const ws = f.fam ? (f.whos || []) : [a.who];
+      if (dev.people && dev.people.length && !ws.some(function (w) { return w === 'all' || dev.people.indexOf(w) >= 0 || (dev.flyers || []).indexOf(w) >= 0; })) continue;
       msgs.push({ device: hash, key: 'f|' + hash + '|' + f.id + '|' + cur.told + '|' + cur.toldStatus + '|' + now.getTime(), tag: a.tag,
         title: dev.private ? '✈️ Family Screen' : a.title, body: dev.private ? 'A flight time has changed.' : a.body });
     }
     live[f.id] = cur; changed = true;
+    // a family flight's calendar entry moves with the airline's times (the booked times stay in its details)
+    if (f.fam && cur.dep && cur.arr && cur.arr > cur.dep && !/Cancel/.test(cur.status) && (Math.abs(cur.dep - Date.parse(f.start)) >= 5 * 60e3 || Math.abs(cur.arr - Date.parse(f.end)) >= 5 * 60e3)) {
+      const d = new Date(cur.dep);
+      try { patch('households/' + h._id + '/events/' + f.evId, { date: keyOf(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()), dur: Math.max(15, Math.round((cur.arr - cur.dep) / 60e3)) }); } catch (e) { Logger.log('Flight entry: ' + e); }
+    }
   }
   if (changed) { patch('households/' + h._id, { live: live }); h.live = live; }
 }
