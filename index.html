@@ -3900,7 +3900,7 @@ function openFamFlight(existing,pre){
       q('#ffFind').onclick=async()=>{ const b=q('#ffFind'), msg=q('#ffMsg'), no=q('#ffN').value.trim(), day=q('#ffDay').value; if(!no||!day){ toast('Type the flight number and the departure date first'); return; }
         b.disabled=true; b.textContent='Looking…'; const r=typeof helperDo==='function'?await helperDo('flight_find',{flight:no,date:day}):null; b.disabled=false; b.textContent='🔎 Find this flight';
         if(!r){ msg.textContent='❌ No answer from the helper. Type the details in yourself below.'; return; }
-        if(r.error||!r.ok){ msg.textContent='❌ '+(r.error||(/unknown|action/i.test(r.speech||'')?'The helper needs about 15 minutes to update itself. Try again then.':'The helper couldn’t look it up.'))+' You can type the details in yourself below.'; return; }
+        if(r.error||!r.ok){ msg.textContent='❌ '+(r.error||(/unknown|action|not sure what to do/i.test(r.speech||'')?'The helper hasn’t updated itself yet (it takes up to 15 minutes after a new version). Try Find again shortly.':'The helper couldn’t look it up.'))+' You can type the details in yourself below.'; return; }
         if(!r.legs.length){ msg.textContent='Nothing found for '+no.toUpperCase()+' on that date. Airlines often publish schedules only a few months ahead: type the details in yourself below.'; return; }
         if(r.legs.length===1){ use(r.legs[0]); return; }
         msg.innerHTML='This flight number has '+r.legs.length+' legs that day. Which one? '+r.legs.map((l,i)=>`<button class="opt sm" data-leg="${i}">${esc((l.from.name||l.from.code)+' → '+(l.to.name||l.to.code))} ${esc(t12((l.dep||'').slice(11,16)||'00:00'))}</button>`).join(' ');
@@ -7995,7 +7995,7 @@ else {
 }
 setInterval(()=>{ renderClock(); renderPhoneTop(); },15000);
 /* stay up to date: when a new version is published, reload by itself (waits if someone is mid-edit) */
-const FS_VERSION='fs-my6juc9z';
+const FS_VERSION='fs-my6k4h79';
 let updateReady=false;
 async function checkUpdate(){
   if(location.protocol!=='https:'||/[?&]demo/.test(location.search)) return;
