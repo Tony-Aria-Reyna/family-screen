@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 45;
+const HELPER_VERSION = 46;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -49,7 +49,7 @@ function tick() {
       let inboxNew = []; if (mailDue(props, 'INBOX', h, now)) { try { inboxNew = inboxTick(h, props, now, true); } catch (e) { Logger.log('Inbox: ' + e); } }
       const msgs = planNotifications(hl, data, now, k => !!sent[k]);
       inboxArrivals(h, inboxNew, msgs);
-      try { msgPush(h, pre.msgs); } catch (e) { Logger.log('Messages: ' + e); }
+      try { msgPush(lendTo(h, homes), pre.msgs); } catch (e) { Logger.log('Messages: ' + e); }
       try { wakePrep(h, props, now); } catch (e) { Logger.log('Wake: ' + e); }
       try { agendaPrep(h, props, now); } catch (e) { Logger.log('Agenda: ' + e); }
       try { weekAhead(h, props, now, pre); } catch (e) { Logger.log('Week ahead: ' + e); }
@@ -725,6 +725,14 @@ function patch(path, fields) {
 /* linked households: someone listed in a family (by email) who lives in another household with its own phone (Masako)
    gets that family's reminders for entries made for them. Their phone is lent to the family's run for calendar
    reminders only: no morning summary, jobs, bills or flight alerts. */
+/* v46: message and call alerts reach a linked person's phone too. Nan, Pop and Masako each sign in to a little household of
+   their own, so their phone is registered there, not in this family: without this their phone never got the alert. */
+function lendTo(h, all) {
+  const l = lentDevices(all)[h._id]; if (!l) return h;
+  const have = {}, devs = Object.assign({}, h.devices || {}); Object.keys(devs).forEach(function (k) { if (devs[k] && devs[k].token) have[devs[k].token] = 1; });
+  Object.keys(l).forEach(function (k) { if (!have[l[k].token]) { devs[k] = l[k]; have[l[k].token] = 1; } });
+  return Object.assign({}, h, { devices: devs });
+}
 function lentDevices(homes) {
   const out = {};
   for (const h of homes) {
@@ -1178,7 +1186,8 @@ function doPost(e) {
   let b; try { b = JSON.parse(e.postData.contents); } catch (x) { return out({ error: 'bad request' }); }
   const key = String(b.key || ''); if (key.length < 12) return out({ error: 'not allowed' });
   let h; try { const all = homes(); h = all.filter(x => String(x.voiceKey || '') === key)[0];
-    if (!h && ['msg_push', 'call_ring'].indexOf(String(b.action || '')) >= 0) h = all.filter(x => x.voiceKey && guestKeyOf(String(x.voiceKey)) === key)[0]; }
+    if (!h && ['msg_push', 'call_ring'].indexOf(String(b.action || '')) >= 0) h = all.filter(x => x.voiceKey && guestKeyOf(String(x.voiceKey)) === key)[0];
+    if (h && ['msg_push', 'call_ring'].indexOf(String(b.action || '')) >= 0) h = lendTo(h, all); }
   catch (err) { const full = /429|quota/i.test(String(err)), say = full ? 'The family database has reached its free limit for today. Try again later.' : 'I can’t reach the family database right now. Try again in a minute.'; return out({ error: say, speech: say }); }
   if (!h) return out({ error: 'not allowed' });
   const t0 = Date.now(), act = String(b.action || '');
