@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 41;
+const HELPER_VERSION = 42;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -532,6 +532,27 @@ function flightAlerts(h, f, prev, cur) {
     }
   }
   return out;
+}
+/* look a flight up by its number and departure day (for a family flight typed into the calendar) */
+function flightFind(b) {
+  const props = PropertiesService.getScriptProperties(), key = props.getProperty('AERODATABOX_KEY'); if (!key) return { error: 'Flight lookup isn’t set up (no AeroDataBox key in the helper)' };
+  const no = String(b.flight || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), day = String(b.date || '').slice(0, 10);
+  if (!/^[A-Z0-9]{2,3}\d{1,4}[A-Z]?$/.test(no) || !/^\d{4}-\d\d-\d\d$/.test(day)) return { error: 'Type the flight number (e.g. NZ99) and the departure date first' };
+  const mk = 'adb|' + keyOf(new Date()).slice(0, 7), used = +(props.getProperty(mk) || 0);
+  if (used >= FLIGHT_BUDGET) return { error: 'This month’s flight lookups are used up (they are shared with the live flight tracking)' };
+  const r = UrlFetchApp.fetch('https://aerodatabox.p.rapidapi.com/flights/number/' + encodeURIComponent(no) + '/' + day + '?withAircraftImage=false&withLocation=false&dateLocalRole=Departure',
+    { headers: { 'X-RapidAPI-Key': key, 'X-RapidAPI-Host': 'aerodatabox.p.rapidapi.com' }, muteHttpExceptions: true });
+  props.setProperty(mk, String(used + 1));
+  const code = r.getResponseCode();
+  if (code === 401 || code === 403) return { error: 'The flight service did not accept the helper’s key' };
+  if (code === 429) return { error: 'The flight service’s monthly allowance is used up' };
+  if (code === 204 || code === 404) return { ok: true, legs: [] };
+  if (code !== 200) return { error: 'The flight service answered ' + code };
+  let j; try { j = JSON.parse(r.getContentText() || '[]'); } catch (e) { j = []; }
+  const loc = function (x) { const t = x && (x.scheduledTime || x.revisedTime); return t && t.local ? String(t.local).slice(0, 16).replace(' ', 'T') : ''; };
+  const ap = function (x) { const a = (x && x.airport) || {}; return { code: a.iata || '', name: a.municipalityName || a.shortName || a.name || '', tz: a.timeZone || '' }; };
+  return { ok: true, legs: (Array.isArray(j) ? j : []).map(function (f) { const d = f.departure || {}, a = f.arrival || {};
+    return { air: (f.airline && f.airline.name) || '', no: String(f.number || no).replace(/\s/g, ''), from: ap(d), to: ap(a), dep: loc(d), arr: loc(a), term: d.terminal || '' }; }).filter(function (l) { return l.from.code && l.to.code; }) };
 }
 function trackFlights(h, flights, now, props, msgs) {
   const key = props.getProperty('AERODATABOX_KEY'); if (!key) return;
@@ -1206,6 +1227,7 @@ function voiceDo(h, action, b) {
   if (action === 'msg_send') return voiceMsgSend(h, b, now);
   if (action === 'photos') return photosPage(b);
   if (action === 'photo_add') return photoAdd(b);
+  if (action === 'flight_find') return flightFind(b);
   if (action === 'photo_fetch') return photoFetch(b);
   if (action === 'photo_del') return photoDel(b);
   if (action === 'doc_save') return docSave(h, b);

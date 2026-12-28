@@ -2084,24 +2084,29 @@ function addrSearch(input,list,onSet){
 function zoneToDate(local,tz){   // "2027-01-05T09:30" at that place -> the moment
   const want=new Date(local+':00Z').getTime(); let t=want;
   for(let i=0;i<3;i++){ const p=partsIn(tz,new Date(t)), got=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour%24,+p.minute); t+=want-got; } return new Date(t); }
-const apTz=c=>(AIRPORTS[String(c||'').toUpperCase()]||[])[1]||'Pacific/Auckland';
-const apName=c=>{ const a=AIRPORTS[String(c||'').toUpperCase()]; return a?a[0]:String(c||'').toUpperCase(); };
-function flightRows(fl){ if(!fl) return ''; const t=x=>x?fmtD(new Date(x.slice(0,10)+'T12:00'),{weekday:'short',day:'numeric',month:'short'})+' '+t12(x.slice(11,16)):'';
+const apFound={};   // airports learnt from a flight lookup: code -> [name, time zone]
+const apTz=c=>(AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]||[])[1]||'Pacific/Auckland';
+const apName=c=>{ const a=AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]; return a?a[0]:String(c||'').toUpperCase(); };
+function flightRows(fl){ if(!fl) return ''; flKnow(fl); const t=x=>x?fmtD(new Date(x.slice(0,10)+'T12:00'),{weekday:'short',day:'numeric',month:'short'})+' '+t12(x.slice(11,16)):'';
   return `<div class="evrow"><span>✈️</span><b>${esc((fl.air?fl.air+' ':'')+(fl.no||''))} ${esc(apName(fl.from))} → ${esc(apName(fl.to))}</b></div>
     <div class="evrow"><span>🛫</span><span>Departs <b>${esc(t(fl.dep))}</b> <small>${esc(apName(fl.from))} time${fl.term?' · Terminal '+esc(fl.term):''}</small></span></div>
     ${fl.arr?`<div class="evrow"><span>🛬</span><span>Arrives <b>${esc(t(fl.arr))}</b> <small>${esc(apName(fl.to))} time</small></span></div>`:''}
     ${fl.ref?`<div class="evrow"><span>🎫</span><span>Booking reference <b style="letter-spacing:1px;user-select:text;-webkit-user-select:text">${esc(fl.ref)}</b></span></div>`:''}
     ${fl.seats?`<div class="evrow"><span>💺</span><span>Seats ${esc(fl.seats)}</span></div>`:''}
     ${fl.note?`<div class="evrow"><span>📝</span><span style="white-space:pre-wrap">${esc(fl.note)}</span></div>`:''}`; }
+const flKnow=fl=>{ if(fl&&fl.fz&&fl.from) apFound[fl.from]=[fl.fn||fl.from,fl.fz]; if(fl&&fl.tz&&fl.to) apFound[fl.to]=[fl.tn||fl.to,fl.tz]; };
 function openFamFlight(existing,pre){
   const fl=Object.assign({air:'',no:'',from:'AKL',to:'',dep:(pre&&pre.date||dk(new Date()))+'T09:00',arr:'',ref:'',term:'',seats:'',note:''},existing&&existing.fl||{});
-  let whos=existing?[...(existing.whos||[])]:S.people.filter(notChat).filter(p=>p.id!=='all').map(p=>p.id);
+  flKnow(fl); let whos=existing?[...(existing.whos||[])]:S.people.filter(notChat).filter(p=>p.id!=='all').map(p=>p.id);
   modal((m,close)=>{ m.classList.add('wide');
     const draw=()=>{ m.innerHTML=`<h2>✈️ ${existing?'Change this flight':'Add a family flight'}</h2>
       <div class="step">Who’s flying?</div><div class="opts" id="ffW">${S.people.filter(notChat).filter(p=>p.id!=='all').map(p=>`<button class="opt ${whos.includes(p.id)?'on':''}" data-w="${p.id}"><span class="dot" style="background:${p.color}"></span> ${esc(p.name)}</button>`).join('')}</div>
       <div class="rform ffgrid">
-        <label>Airline <input class="txt" id="ffA" value="${esc(fl.air)}" placeholder="Air New Zealand"></label>
         <label>Flight number <input class="txt" id="ffN" value="${esc(fl.no)}" placeholder="NZ99" autocapitalize="characters"></label>
+        <label>Departure date <input class="txt" type="date" id="ffDay" value="${esc((fl.dep||'').slice(0,10))}"></label>
+        <label>&nbsp;<button class="save" id="ffFind" type="button">🔎 Find this flight</button></label>
+        <p class="note" id="ffMsg" style="grid-column:1/-1;margin:0">Type the flight number and date, then tap Find: the airports and times fill in. Or type them yourself below.</p>
+        <label>Airline <input class="txt" id="ffA" value="${esc(fl.air)}" placeholder="Air New Zealand"></label>
         <label>From <small>(airport code)</small><input class="txt" id="ffF" value="${esc(fl.from)}" placeholder="AKL" maxlength="4" autocapitalize="characters" list="ffAp"></label>
         <label>To <small>(airport code)</small><input class="txt" id="ffT" value="${esc(fl.to)}" placeholder="NRT" maxlength="4" autocapitalize="characters" list="ffAp"></label>
         <label>Departs <small id="ffFz"></small><input class="txt" type="datetime-local" id="ffD" value="${esc(fl.dep)}"></label>
@@ -2114,7 +2119,18 @@ function openFamFlight(existing,pre){
       <p class="note">Type the times as printed on the ticket: the local time at each airport. The calendar shows them in home time.</p>
       <div class="mact">${existing?'<button class="del" id="ffX">Delete</button>':''}<button class="cancel" id="ffC">Cancel</button><button class="save" id="ffOk">${existing?'Save':'Add flight'}</button></div>`;
       const q=x=>m.querySelector(x), grab=()=>{ fl.air=q('#ffA').value.trim(); fl.no=q('#ffN').value.trim().toUpperCase().replace(/\s+/g,''); fl.from=q('#ffF').value.trim().toUpperCase(); fl.to=q('#ffT').value.trim().toUpperCase(); fl.dep=q('#ffD').value; fl.arr=q('#ffR').value; fl.ref=q('#ffB').value.trim().toUpperCase(); fl.term=q('#ffM').value.trim(); fl.seats=q('#ffS').value.trim(); fl.note=q('#ffO').value.trim(); };
-      const zl=()=>{ const f=q('#ffF').value.trim().toUpperCase(), t=q('#ffT').value.trim().toUpperCase(); q('#ffFz').textContent=f?(AIRPORTS[f]?'('+AIRPORTS[f][0]+' time)':'(code not known: taken as NZ time)'):''; q('#ffTz').textContent=t?(AIRPORTS[t]?'('+AIRPORTS[t][0]+' time)':'(code not known: taken as NZ time)'):''; };
+      const kn=c=>AIRPORTS[c]||apFound[c];
+      const zl=()=>{ const f=q('#ffF').value.trim().toUpperCase(), t=q('#ffT').value.trim().toUpperCase(); q('#ffFz').textContent=f?(kn(f)?'('+kn(f)[0]+' time)':'(code not known: taken as NZ time)'):''; q('#ffTz').textContent=t?(kn(t)?'('+kn(t)[0]+' time)':'(code not known: taken as NZ time)'):''; };
+      q('#ffDay').onchange=()=>{ const d=q('#ffDay').value; if(d) q('#ffD').value=d+'T'+((q('#ffD').value||'').slice(11,16)||'09:00'); };
+      const use=l=>{ grab(); fl.air=l.air||fl.air; fl.no=l.no||fl.no; fl.from=l.from.code; fl.to=l.to.code; fl.dep=l.dep||fl.dep; fl.arr=l.arr||''; fl.term=l.term||fl.term; fl.fz=l.from.tz||''; fl.fn=l.from.name||''; fl.tz=l.to.tz||''; fl.tn=l.to.name||''; flKnow(fl); draw(); m.querySelector('#ffMsg').innerHTML='✅ Found: <b>'+esc(apName(fl.from)+' → '+apName(fl.to))+'</b>. Check the times against your ticket, then add the booking reference.'; };
+      q('#ffFind').onclick=async()=>{ const b=q('#ffFind'), msg=q('#ffMsg'), no=q('#ffN').value.trim(), day=q('#ffDay').value; if(!no||!day){ toast('Type the flight number and the departure date first'); return; }
+        b.disabled=true; b.textContent='Looking…'; const r=typeof helperDo==='function'?await helperDo('flight_find',{flight:no,date:day}):null; b.disabled=false; b.textContent='🔎 Find this flight';
+        if(!r){ msg.textContent='❌ No answer from the helper. Type the details in yourself below.'; return; }
+        if(r.error||!r.ok){ msg.textContent='❌ '+(r.error||(/unknown|action/i.test(r.speech||'')?'The helper needs about 15 minutes to update itself. Try again then.':'The helper couldn’t look it up.'))+' You can type the details in yourself below.'; return; }
+        if(!r.legs.length){ msg.textContent='Nothing found for '+no.toUpperCase()+' on that date. Airlines often publish schedules only a few months ahead: type the details in yourself below.'; return; }
+        if(r.legs.length===1){ use(r.legs[0]); return; }
+        msg.innerHTML='This flight number has '+r.legs.length+' legs that day. Which one? '+r.legs.map((l,i)=>`<button class="opt sm" data-leg="${i}">${esc((l.from.name||l.from.code)+' → '+(l.to.name||l.to.code))} ${esc(t12((l.dep||'').slice(11,16)||'00:00'))}</button>`).join(' ');
+        msg.querySelectorAll('[data-leg]').forEach(x=>x.onclick=()=>use(r.legs[+x.dataset.leg])); };
       q('#ffF').oninput=zl; q('#ffT').oninput=zl; zl();
       m.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{ const id=b.dataset.w; whos=whos.includes(id)?whos.filter(x=>x!==id):whos.concat(id); b.classList.toggle('on',whos.includes(id)); });
       q('#ffC').onclick=close; const x=q('#ffX'); if(x) x.onclick=()=>{ if(!x.dataset.sure){ x.dataset.sure='1'; x.textContent='Yes, delete'; return; } S.events=S.events.filter(e=>e!==existing); save(); close(); renderAll(); toast('Flight deleted'); };
