@@ -2087,6 +2087,10 @@ function zoneToDate(local,tz){   // "2027-01-05T09:30" at that place -> the mome
 const apFound={};   // airports learnt from a flight lookup: code -> [name, time zone]
 const apTz=c=>(AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]||[])[1]||'Pacific/Auckland';
 const apName=c=>{ const a=AIRPORTS[String(c||'').toUpperCase()]||apFound[String(c||'').toUpperCase()]; return a?a[0]:String(c||'').toUpperCase(); };
+// airport details for a family flight: the built-in list, or what the flight lookup brought back
+function famAp(fl,end){ const c=end?fl.to:fl.from, a=AIRPORTS[c]; if(a) return a; const ll=end?fl.tll:fl.fll; if(!ll) return null; return [(end?fl.tn:fl.fn)||c,(end?fl.tz:fl.fz)||'Pacific/Auckland',(end?fl.tc:fl.fc)||'','',ll[0],ll[1],'']; }
+function famAirNow(now){ for(const ev of S.events){ if(!ev.fl||!ev.fl.from||!ev.fl.to||!ev.date||!ev.time||ev.rpt) continue; const f=famF(ev), s=fS(f), e=fE(f); if(!(s<=now&&now<e)) continue;
+    const l=liveOf(f); if(l&&isCx(l)) continue; const from=famAp(ev.fl,0), to=famAp(ev.fl,1); if(from&&to) return {ev,f,from,to}; } return null; }
 function famF(ev){ const s=new Date(ev.date+'T'+(ev.time||'00:00')); return {id:'ev-'+ev.id,fam:true,flight:ev.fl.no,from:ev.fl.from,to:ev.fl.to,start:s.toISOString(),end:new Date(s.getTime()+(ev.dur||120)*6e4).toISOString()}; }
 function flightRows(fl){ if(!fl) return ''; flKnow(fl); const t=x=>x?fmtD(new Date(x.slice(0,10)+'T12:00'),{weekday:'short',day:'numeric',month:'short'})+' '+t12(x.slice(11,16)):'';
   return `<div class="evrow"><span>✈️</span><b>${esc((fl.air?fl.air+' ':'')+(fl.no||''))} ${esc(apName(fl.from))} → ${esc(apName(fl.to))}</b></div>
@@ -2123,7 +2127,7 @@ function openFamFlight(existing,pre){
       const kn=c=>AIRPORTS[c]||apFound[c];
       const zl=()=>{ const f=q('#ffF').value.trim().toUpperCase(), t=q('#ffT').value.trim().toUpperCase(); q('#ffFz').textContent=f?(kn(f)?'('+kn(f)[0]+' time)':'(code not known: taken as NZ time)'):''; q('#ffTz').textContent=t?(kn(t)?'('+kn(t)[0]+' time)':'(code not known: taken as NZ time)'):''; };
       q('#ffDay').onchange=()=>{ const d=q('#ffDay').value; if(d) q('#ffD').value=d+'T'+((q('#ffD').value||'').slice(11,16)||'09:00'); };
-      const use=l=>{ grab(); fl.air=l.air||fl.air; fl.no=l.no||fl.no; fl.from=l.from.code; fl.to=l.to.code; fl.dep=l.dep||fl.dep; fl.arr=l.arr||''; fl.term=l.term||fl.term; fl.fz=l.from.tz||''; fl.fn=l.from.name||''; fl.tz=l.to.tz||''; fl.tn=l.to.name||''; flKnow(fl); draw(); m.querySelector('#ffMsg').innerHTML='✅ Found: <b>'+esc(apName(fl.from)+' → '+apName(fl.to))+'</b>. Check the times against your ticket, then add the booking reference.'; };
+      const use=l=>{ grab(); fl.air=l.air||fl.air; fl.no=l.no||fl.no; fl.from=l.from.code; fl.to=l.to.code; fl.dep=l.dep||fl.dep; fl.arr=l.arr||''; fl.term=l.term||fl.term; fl.fz=l.from.tz||''; fl.fn=l.from.name||''; fl.tz=l.to.tz||''; fl.tn=l.to.name||''; fl.fll=l.from.ll||null; fl.tll=l.to.ll||null; fl.fc=l.from.country||''; fl.tc=l.to.country||''; flKnow(fl); draw(); m.querySelector('#ffMsg').innerHTML='✅ Found: <b>'+esc(apName(fl.from)+' → '+apName(fl.to))+'</b>. Check the times against your ticket, then add the booking reference.'; };
       q('#ffFind').onclick=async()=>{ const b=q('#ffFind'), msg=q('#ffMsg'), no=q('#ffN').value.trim(), day=q('#ffDay').value; if(!no||!day){ toast('Type the flight number and the departure date first'); return; }
         b.disabled=true; b.textContent='Looking…'; const r=typeof helperDo==='function'?await helperDo('flight_find',{flight:no,date:day}):null; b.disabled=false; b.textContent='🔎 Find this flight';
         if(!r){ msg.textContent='❌ No answer from the helper. Type the details in yourself below.'; return; }
@@ -2397,8 +2401,12 @@ function openGlobe_(){
   if(isPhone()&&document.body.dataset.tab!=='where'){ setTab('where'); return; }
   const L=$('#spaceLayer');
   const countries=topojson.feature(WORLD,WORLD.objects.countries);
-  const now=new Date(), r=travellerNow(now), tp=traveller(), home=AIRPORTS[HOME_AP];
-  const who=tp?esc(tName(tp)):'everyone';
+  const now=new Date(), home=AIRPORTS[HOME_AP]; let r=travellerNow(now), tp=traveller();
+  let who=tp?esc(tName(tp)):'everyone', vb='is';
+  // a family flight that is in the air right now is shown the same way (the roster's flight wins if both are flying)
+  if(!(r&&r.air)){ const g=famAirNow(now); if(g){ const ids=(g.ev.whos||[]).filter(id=>id!=='all'), all=S.people.filter(notChat).filter(p=>p.id!=='all').every(p=>ids.includes(p.id));
+    r={tp:tp||{id:''},air:g.f,code:g.f.to,a:g.to,from:g.from,fam:true}; if(!tp) tp={id:'',name:''};
+    who=all||(g.ev.whos||[]).includes('all')?'We':esc(ids.map(nm).filter(Boolean).join(' & ')||'We'); vb=who==='We'||ids.length>1?'are':'is'; } }
   const homeLL=[home[5],home[4]];
   let thereLL=null, planeLL=null, arcFrom=homeLL, arcTo=null, frac=0, planeAhead=null, fixAt=0, fixLL=null;
   if(r&&r.a) thereLL=[r.a[5],r.a[4]];
@@ -2426,10 +2434,10 @@ function openGlobe_(){
   const herCard=()=>{
     if(!tp) return '';
     if(!r) return `<div class="icard" style="background:#c3e8cc"><div class="c">🏠 ${who} is home!</div><div class="s">Everyone is in Auckland right now.${soonFlight(tp,now)?(f=>`<br>✈️ Flies ${whenWord(fS(f),now)} at ${fmtTime(fS(f),'Pacific/Auckland')}: ${esc(f.flight||'')} to ${esc((AIRPORTS[f.to]||[f.to])[0])}${liveTag(f)?` · ${liveTag(f)}`:''}`)(soonFlight(tp,now)):''}</div></div>`;
-    if(!r.a) return `<div class="icard" style="background:#d5e8f6"><div class="c">✈️ ${who} is flying</div><div class="t" style="font-size:30px">${esc(r.air.from)} → ${esc(r.air.to)}</div></div>`;
+    if(!r.a) return `<div class="icard" style="background:#d5e8f6"><div class="c">✈️ ${who} ${vb} flying</div><div class="t" style="font-size:30px">${esc(r.air.from)} → ${esc(r.air.to)}</div></div>`;
     const t=hm(new Date(),r.a[1]), ph=phase(t.h,t.m);
     const bg={dawn:'#ffd9cf',day:'#cfe9f8',dusk:'#e7c8ec',night:'#c6c9f3'}[ph];
-    if(r.air) return `<div class="icard" style="background:#d5e8f6"><div class="c">✈️ ${who} is flying ${esc(r.air.flight||'')} to ${esc(r.a[0])} ${r.a[3]}</div>
+    if(r.air) return `<div class="icard" style="background:#d5e8f6"><div class="c">✈️ ${who} ${vb} flying ${esc(r.air.flight||'')} to ${esc(r.a[0])} ${r.a[3]}</div>
       <div class="t" style="font-size:28px">Lands in ${relTime(fE(r.air),now)}</div>
       ${liveTag(r.air)&&liveTag(r.air)!=='🛫 In the air'?`<div class="s"><span class="lv ${liveCls(r.air)}" style="font-size:16px">${liveTag(r.air)}</span></div>`:''}<div class="s">${fixAt?'About':'Somewhere'} ${whereOver(planeLL)}${fixAt?'':' (estimated)'}<br>Lands ${fmtTime(fE(r.air),r.a[1])} ${esc(r.a[0])} time · ${fmtTime(fE(r.air),'Pacific/Auckland')} NZ time</div>
       <div class="bar2" style="height:8px;border-radius:99px;background:rgba(255,255,255,.7);margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:${(frac*100).toFixed(0)}%;background:#2b2f3a"></i></div></div>`;
@@ -2457,7 +2465,7 @@ function openGlobe_(){
   L.innerHTML=`<div class="space ${travel?'travel':''}"><div class="starsbg">${starHTML}</div>
    <div class="stage" id="stage"></div>
    ${travel?`<div class="fcard tvcard">${travelCardHTML()}</div>`:fc?`<button class="fcard" id="gCard" title="Find ${who}">${fc}</button>`:''}
-   <div class="gmode"><button class="${travel?'':'on'}" data-gm="0">✈️ ${tp?who:'Flights'}</button><button class="${travel?'on':''}" data-gm="1">📍 Our travels</button></div>
+   <div class="gmode"><button class="${travel?'':'on'}" data-gm="0">✈️ ${r&&r.fam?'Our flight':tp?who:'Flights'}</button><button class="${travel?'on':''}" data-gm="1">📍 Our travels</button></div>
    <div class="sptop"><button class="spbtn" id="gMore" aria-label="More">⋯</button><button class="spbtn gclose" id="gClose" aria-label="Close">✕</button></div>
   </div>`;
 

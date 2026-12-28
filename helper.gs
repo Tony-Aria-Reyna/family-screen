@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 43;
+const HELPER_VERSION = 44;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -575,7 +575,7 @@ function flightFind(b) {
   if (code !== 200) return { error: 'The flight service answered ' + code };
   let j; try { j = JSON.parse(r.getContentText() || '[]'); } catch (e) { j = []; }
   const loc = function (x) { const t = x && (x.scheduledTime || x.revisedTime); return t && t.local ? String(t.local).slice(0, 16).replace(' ', 'T') : ''; };
-  const ap = function (x) { const a = (x && x.airport) || {}; return { code: a.iata || '', name: a.municipalityName || a.shortName || a.name || '', tz: a.timeZone || '' }; };
+  const ap = function (x) { const a = (x && x.airport) || {}; return { code: a.iata || '', name: a.municipalityName || a.shortName || a.name || '', tz: a.timeZone || '', country: a.countryCode || '', ll: a.location && a.location.lat != null ? [a.location.lat, a.location.lon] : null }; };
   return { ok: true, legs: (Array.isArray(j) ? j : []).map(function (f) { const d = f.departure || {}, a = f.arrival || {};
     return { air: (f.airline && f.airline.name) || '', no: String(f.number || no).replace(/\s/g, ''), from: ap(d), to: ap(a), dep: loc(d), arr: loc(a), term: d.terminal || '' }; }).filter(function (l) { return l.from.code && l.to.code; }) };
 }
