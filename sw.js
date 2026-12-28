@@ -1,5 +1,5 @@
 // Keeps the Family Screen app itself working with no internet. Family data is cached by Firebase separately.
-const VERSION = 'fs-my7u9bfv';
+const VERSION = 'fs-my7w8dy3';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'earth-day.jpg', 'earth-night.jpg'].concat(["lib/globe-8f2384e0ca.js","lib/cards-23fbe90e1e.js"]);
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => null)))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION && !/^fs-(photos|keep)/.test(x)).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
@@ -50,8 +50,11 @@ self.addEventListener('push', e => {
   const m = Object.assign({}, d.notification || {}, d.data || {});
   const tag = m.tag || '', isCall = /^call-/.test(tag);
   // a message for a chat replaces that chat's "is calling" alert (the call was missed or is over)
-  const tidy = /^msg-/.test(tag) ? self.registration.getNotifications({ tag: 'call-' + tag.slice(4) }).then(ns => ns.forEach(n => n.close())).catch(() => null) : Promise.resolve();
-  e.waitUntil(tidy.then(() => self.registration.showNotification(m.title || 'Family Screen', Object.assign({ body: m.body || '', tag: tag || undefined, icon: 'icon-192.png', badge: 'icon-192.png',
+  // a message for a chat replaces that chat's "is calling" alert (the call was missed or is over). Each repeat of an "is calling"
+  // alert takes the place of the last one as a brand-new alert, because an iPhone updates an alert with the same tag silently.
+  const callTag = /^msg-/.test(tag) ? 'call-' + tag.slice(4) : isCall ? tag : '';
+  const tidy = callTag ? self.registration.getNotifications().then(ns => ns.forEach(n => { if (n.tag === callTag || String(n.tag || '').indexOf(callTag + '~') === 0) n.close(); })).catch(() => null) : Promise.resolve();
+  e.waitUntil(tidy.then(() => self.registration.showNotification(m.title || 'Family Screen', Object.assign({ body: m.body || '', tag: (isCall ? tag + '~' + Date.now() : tag) || undefined, icon: 'icon-192.png', badge: 'icon-192.png', silent: false,
     data: { url: m.url || './', open: /^msg-/.test(tag) ? 'msg:' + tag.slice(4) : isCall ? 'call:' + tag.slice(5) : tag === 'inbox' ? 'inbox' : '' }, renotify: !!tag },
     isCall ? { requireInteraction: true, vibrate: [400, 200, 400, 200, 400, 200, 600] } : {}))));
 });
