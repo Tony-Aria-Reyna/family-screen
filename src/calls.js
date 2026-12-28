@@ -150,7 +150,13 @@ async function callStart(me,th,kind){
     await SYNC.callPut(c.id,{from:me,to,th,kind,dev:CALL_DEV,at:c.at,st:'ring',offer});
     c.sdpSent=true; if(call!==c){ SYNC.callDrop(c.id); return; } if(c.late.length) callLateSend(c);
     // rings the phones that don't have the app open (for a chat with a linked family, their helper does it)
-    { const h=SYNC.guestHelper(th); if(h) fetch(h.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:h.key,action:'call_ring',id:SYNC.rawId(c.id)}),redirect:'follow'}).catch(()=>{}); else if(!msgG(th)) helperDo('call_ring',{id:c.id}); }
+    /* An iPhone can't ring for a web app: it shows one alert, which is easy to miss. So the alert is sent again every 12 seconds
+       until they answer or the call ends, and the caller is told if their phone has no alerts turned on at all. */
+    { const ring=async first=>{ if(call!==c||c.st!=='calling') return; const h=SYNC.guestHelper(th); let r=null;
+        if(h){ try{ r=await (await fetch(h.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:h.key,action:'call_ring',id:SYNC.rawId(c.id)}),redirect:'follow'})).json(); }catch(e){} }
+        else if(!msgG(th)) r=await helperDo('call_ring',{id:c.id});
+        if(first&&(!fam||th==='fam2')&&r&&r.ok&&r.none&&r.none.length&&call===c&&c.st==='calling') toast((r.none.length>2?r.none.slice(0,2).join(', ')+' and others':r.none.join(' and '))+(r.none.length>1?' have':' has')+' no phone with alerts on, so this only rings if Family Screen is open there. On that phone: open Family Screen from its Home Screen icon and tap “Turn on alerts”.',9000); };
+      ring(true); c.ringRep=setInterval(()=>{ if(call!==c||c.st!=='calling'){ clearInterval(c.ringRep); return; } ring(false); },12e3); }
     callRingback(); c.ringT=setTimeout(()=>{ if(call===c&&c.st==='calling') callFinish('noanswer',true); },CALL_RING_MS);
     callDraw();
   }catch(e){ console.warn('call',e); if(call===c) callFinish('failed',true); }

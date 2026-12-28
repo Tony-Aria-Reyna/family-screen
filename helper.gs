@@ -6,7 +6,7 @@
  * Live flight status (optional): add a Script property AERODATABOX_KEY with your free RapidAPI key
  * (⚙️ Project Settings → Script properties). The key stays here in your Google account, never on the website.
  */
-const HELPER_VERSION = 44;
+const HELPER_VERSION = 45;
 const PROJECT_ID = '__PROJECT_ID__';
 const APP_URL = '__APP_URL__';
 const BASE = 'https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents';
@@ -953,11 +953,16 @@ function callRing(h, b) {
   const c = getDoc('households/' + h._id + '/calls/' + id); if (!c || c.st !== 'ring') return { ok: true, sent: 0 };
   const people = h.people || [], devices = h.devices || {}, from = people.find(function (p) { return p.id === c.from; }) || { name: 'Someone' }; let n = 0;
   const to = c.to === 'fam' ? people.filter(function (p) { return p.id !== c.from && p.id !== 'all'; }) : people.filter(function (p) { return p.id === c.to; });
-  const linked = c.to === 'fam' ? (h.limited || []).map(function (e) { return String(e).toLowerCase(); }) : [];   // a call to Family rings this household only, not a linked one
+  // a call to Family rings this household only; a call in the second family chat also rings the messages-only accounts (Nan, Pop)
+  const low = function (l) { return (l || []).map(function (e) { return String(e).toLowerCase(); }); }, only = low(h.chatOnly);
+  const linked = c.to !== 'fam' ? [] : c.th === 'fam2' ? low(h.limited).filter(function (e) { return only.indexOf(e) < 0; }) : low(h.limited).concat(low(h.chatOff)).concat(only);
   const emails = to.map(function (p) { return String(p.email || '').toLowerCase(); }).filter(function (e) { return e && linked.indexOf(e) < 0; });
+  const has = {}; Object.keys(devices).forEach(function (hash) { const dev = devices[hash]; if (dev && dev.token && dev.email) has[String(dev.email).toLowerCase()] = 1; });
+  // who this call can't ring: no phone of theirs has alerts turned on
+  const none = to.filter(function (p) { const e = String(p.email || '').toLowerCase(); return linked.indexOf(e) < 0 && !has[e]; }).map(function (p) { return p.name; });
   Object.keys(devices).forEach(function (hash) { const dev = devices[hash]; if (!dev || !dev.token || !dev.email || emails.indexOf(String(dev.email).toLowerCase()) < 0) return;
     try { send(h, hash, '📞 ' + from.name + ' is calling' + (c.to === 'fam' ? ' the family' : ''), (c.kind === 'video' ? 'Video call' : 'Voice call') + ' · tap to answer', 'call-' + String(c.th || '')); n++; } catch (e) {} });
-  return { ok: true, sent: n };
+  return { ok: true, sent: n, none: none };
 }
 /* Optional relay for calls that can't connect directly (some hotel and office Wi-Fi blocks direct calls). Off unless the
    two Script properties TURN_KEY_ID and TURN_KEY_TOKEN are set (a Cloudflare Realtime TURN key). The key stays here;
